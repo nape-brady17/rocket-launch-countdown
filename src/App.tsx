@@ -1,120 +1,237 @@
-import './App.css'
 import { useEffect, useState } from 'react';
-import { fetchUpcomingLaunches, fetchPreviousLaunches, getCountdownTime } from './backend/data'
+import type { Launch } from './types';
+import { fetchUpcomingLaunches, fetchPreviousLaunches, fetchLaunchPage, fetchLaunchStats, getCountdownTime } from './backend/data';
+import type { LaunchStats } from './backend/data';
+import LaunchModal from './LaunchModal';
+import './App.css';
 
-// since this interface is used here and in data.ts make it somewhere and import it into both places
-export interface Launch {   // this interface can and should be expanded to include more information down the road
-    name: string;
-    net: string; 
+const labels = ['Days', 'Hours', 'Mins', 'Secs'];
+
+function CountdownDisplay({ countdown }: { countdown: [number, number, number, number] }) {
+  return (
+    <div className="countdownContainer">
+      <span className="countdownPrefix">T&minus;</span>
+      {countdown.map((value, i) => (
+        <div className="countdownBlock" key={labels[i]}>
+          <div className="countdownValue">
+            {value.toString().padStart(2, '0')}
+          </div>
+          <div className="countdownLabel">{labels[i]}</div>
+        </div>
+      ))}
+    </div>
+  );
 }
 
 function App() {
   const [launches, setLaunches] = useState<Launch[]>([]);
   const [viewTitle, setViewTitle] = useState<string>('');
+  const [viewMode, setViewMode] = useState<'upcoming' | 'previous' | null>(null);
   const [nextLaunch, setNextLaunch] = useState<Launch | null>(null);
   const [nextLaunchCountdown, setNextLaunchCountdown] = useState<[number, number, number, number]>([0, 0, 0, 0]);
+  const [launchCountdowns, setLaunchCountdowns] = useState<Record<string, [number, number, number, number]>>({});
+  const [isLoading, setIsLoading] = useState(false);
+  const [isLoadingMore, setIsLoadingMore] = useState(false);
+  const [selectedLaunch, setSelectedLaunch] = useState<Launch | null>(null);
+  const [stats, setStats] = useState<LaunchStats | null>(null);
+  const [nextUrl, setNextUrl] = useState<string | null>(null);
 
   useEffect(() => {
     const fetchNextLaunch = async () => {
       try {
-        const upcomingLaunches = await fetchUpcomingLaunches();
-        if (upcomingLaunches.length > 0) {
-          const nextLaunch = upcomingLaunches[0];
-          setNextLaunch(nextLaunch);
+        const [upcomingPage, launchStats] = await Promise.all([
+          fetchUpcomingLaunches(),
+          fetchLaunchStats(),
+        ]);
+        if (upcomingPage.launches.length > 0) {
+          setNextLaunch(upcomingPage.launches[0]);
         }
+        setStats(launchStats);
       } catch (error) {
-        console.log('An error occured fetching the next launch: ', error);
+        console.log('An error occurred fetching the next launch: ', error);
       }
     };
     fetchNextLaunch();
   }, []);
 
   useEffect(() => {
-    if (!nextLaunch) return;
+    const updateAll = () => {
+      if (nextLaunch) {
+        setNextLaunchCountdown(getCountdownTime(nextLaunch.net));
+      }
+      if (viewMode === 'upcoming' && launches.length > 0) {
+        setLaunchCountdowns(prev => {
+          const next = { ...prev };
+          launches.forEach(l => {
+            next[l.id] = getCountdownTime(l.net);
+          });
+          return next;
+        });
+      }
+    };
 
-    const updateCountdown = () => {
-      const countdown = getCountdownTime(nextLaunch.net);
-      setNextLaunchCountdown(countdown);
-    }
-
-    updateCountdown();
-    const interval = setInterval(updateCountdown, 1000);
-
+    updateAll();
+    const interval = setInterval(updateAll, 1000);
     return () => clearInterval(interval);
-  }, [nextLaunch]);  
+  }, [nextLaunch, launches, viewMode]);
 
   const handleShowUpcoming = async () => {
+    if (viewMode === 'upcoming') {
+      setViewMode(null);
+      setLaunches([]);
+      setViewTitle('');
+      setNextUrl(null);
+      return;
+    }
+    setIsLoading(true);
     try {
-      const upcomingLaunches = await fetchUpcomingLaunches();
-      if (!upcomingLaunches || upcomingLaunches.length === 0) {
-        setLaunches([{ name: 'No upcoming launches', net: '' }]);
-        setViewTitle('Upcoming Launches');
-        return;
-      }
-      const filteredLaunches = upcomingLaunches.filter(launch => launch.name !== nextLaunch?.name);
-      if (!filteredLaunches || filteredLaunches.length === 0) {
-        setLaunches([{ name: 'No other upcoming launches', net: ''}]);
-        setViewTitle('Upcoming Launches');
-        return;
-      }
-      setLaunches(filteredLaunches);
+      const page = await fetchUpcomingLaunches();
+      const filtered = page.launches.filter(l => l.name !== nextLaunch?.name);
+      setLaunches(filtered);
+      setNextUrl(page.next);
       setViewTitle('Upcoming Launches');
+      setViewMode('upcoming');
     } catch (error) {
-      console.log('An error occured fetching upcoming launches: ', error);
+      console.log('An error occurred fetching upcoming launches: ', error);
+    } finally {
+      setIsLoading(false);
     }
   };
 
   const handleShowPrevious = async () => {
+    if (viewMode === 'previous') {
+      setViewMode(null);
+      setLaunches([]);
+      setViewTitle('');
+      setNextUrl(null);
+      return;
+    }
+    setIsLoading(true);
     try {
-      const previousLaunches = await fetchPreviousLaunches();
-      if (!previousLaunches) {
-        setLaunches([{ name: 'No previous launches', net: '' }]);
-        setViewTitle('Previous Launches');
-        return;
-      }
-      setLaunches(previousLaunches);
+      const page = await fetchPreviousLaunches();
+      setLaunches(page.launches);
+      setNextUrl(page.next);
       setViewTitle('Previous Launches');
+      setViewMode('previous');
+      setLaunchCountdowns({});
     } catch (error) {
-      console.log('An error occured fetching previous launches: ', error);
+      console.log('An error occurred fetching previous launches: ', error);
+    } finally {
+      setIsLoading(false);
+    }
+  };
+
+  const handleLoadMore = async () => {
+    if (!nextUrl) return;
+    setIsLoadingMore(true);
+    try {
+      const page = await fetchLaunchPage(nextUrl);
+      setLaunches(prev => [...prev, ...page.launches]);
+      setNextUrl(page.next);
+    } catch (error) {
+      console.log('An error occurred loading more launches: ', error);
+    } finally {
+      setIsLoadingMore(false);
     }
   };
 
   return (
     <>
-      <h1 className="title">Florida Rocket Launch Countdown</h1>
-      {nextLaunch && (
-        <><h2 className="launchTitle">Next Launch</h2><div className="launchCard">
-          <h1 className="nextLaunchName">{nextLaunch.name}</h1>
-          <h1 className="nextLaunchDate">{new Date(nextLaunch.net).toLocaleString()}</h1>
-          <div className="countdownContainer">
-            {['Days', 'Hours', 'Mins', 'Secs'].map((label, i) => (
-              <div className="countdownBlock" key={label}>
-                <div className="countdownValue">
-                  {i === 0 ? 'T-' : ''}
-                  {nextLaunchCountdown[i].toString().padStart(2, '0')}
-                  {i < 3 ? ':' : ''}
-                </div>
-                <div className="countdownLabel">{label}</div>
-              </div>
-            ))}
-          </div>
-        </div></>
-      )}
-  
-      <div className="buttonGroup">
-        <button onClick={handleShowUpcoming}>Upcoming Launches</button>
-        <button onClick={handleShowPrevious}>Previous Launches</button>
+      <div className="tabBar">
+        <button
+          className={`tab ${viewMode === 'upcoming' ? 'active' : ''}`}
+          onClick={handleShowUpcoming}
+        >
+          Upcoming
+        </button>
+        <button
+          className={`tab ${viewMode === 'previous' ? 'active' : ''}`}
+          onClick={handleShowPrevious}
+        >
+          Previous
+        </button>
       </div>
 
-      {(<div className="launchList">
-          <h2 className="launchTitle">{viewTitle}</h2>
-          {launches.map((launch, index) => (
-            <div key={index} className="launchCard">
-              <h3 className="launchName">{launch.name}</h3>
-              <p className="launchTime">{launch.net ? new Date(launch.net).toLocaleString() : ''}</p>
+      <h1 className="title">Florida Rocket Launch Countdown</h1>
+
+      {nextLaunch && (
+        <section className="section">
+          <h2 className="sectionTitle">Next Launch</h2>
+          <div
+            className={`launchCard hero${nextLaunch.image ? ' hasImage' : ''}`}
+            onClick={() => setSelectedLaunch(nextLaunch)}
+            style={nextLaunch.image ? { backgroundImage: `url(${nextLaunch.image})` } : undefined}
+          >
+            <div className="launchCardHeader">
+              <h2 className="nextLaunchName">{nextLaunch.name}</h2>
+              {nextLaunch.webcastLive && <span className="liveBadge">LIVE</span>}
             </div>
-          ))}
-        </div>
+            <p className="nextLaunchDate">{new Date(nextLaunch.net).toLocaleString()}</p>
+            <CountdownDisplay countdown={nextLaunchCountdown} />
+          </div>
+        </section>
+      )}
+
+      {!viewMode && stats && (
+        <section className="section">
+          <h2 className="sectionTitle">Florida Launches</h2>
+          <div className="statsRow">
+            <div className="statCard">
+              <span className="statNumber">{stats.week}</span>
+              <span className="statLabel">This Week</span>
+            </div>
+            <div className="statCard">
+              <span className="statNumber">{stats.month}</span>
+              <span className="statLabel">This Month</span>
+            </div>
+            <div className="statCard">
+              <span className="statNumber">{stats.year}</span>
+              <span className="statLabel">This Year</span>
+            </div>
+          </div>
+        </section>
+      )}
+
+      {viewMode && (
+        <section className="section">
+          <h2 className="sectionTitle">{viewTitle}</h2>
+          {isLoading ? (
+            <p className="loading">Loading...</p>
+          ) : launches.length === 0 ? (
+            <p className="emptyMessage">No launches to show</p>
+          ) : (
+            <>
+              <div className="launchList">
+                {launches.map((launch, index) => (
+                  <div
+                    key={launch.id || index}
+                    className="launchCard"
+                    style={{ animationDelay: `${index * 0.06}s` }}
+                    onClick={() => setSelectedLaunch(launch)}
+                  >
+                    <div className="launchCardHeader">
+                      <h3 className="launchName">{launch.name}</h3>
+                      {launch.webcastLive && <span className="liveBadge">LIVE</span>}
+                    </div>
+                    <p className="launchTime">{launch.net ? new Date(launch.net).toLocaleString() : ''}</p>
+                    {viewMode === 'upcoming' && launchCountdowns[launch.id] && (
+                      <CountdownDisplay countdown={launchCountdowns[launch.id]} />
+                    )}
+                  </div>
+                ))}
+              </div>
+              {nextUrl && (
+                <button className="loadMore" onClick={handleLoadMore} disabled={isLoadingMore}>
+                  {isLoadingMore ? 'Loading...' : 'Load More'}
+                </button>
+              )}
+            </>
+          )}
+        </section>
+      )}
+
+      {selectedLaunch && (
+        <LaunchModal launch={selectedLaunch} onClose={() => setSelectedLaunch(null)} />
       )}
     </>
   );
