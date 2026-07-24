@@ -122,6 +122,20 @@ export async function fetchLaunchStats(): Promise<LaunchStats> {
   }
 }
 
+export async function fetchLaunchesInRange(gte: string, lte: string): Promise<LaunchPage> {
+  try {
+    const res = await fetch(
+      `https://lldev.thespacedevs.com/2.2.0/launch/?location__ids=27,12&net__gte=${gte}&net__lte=${lte}&limit=50`,
+      { mode: 'cors' },
+    );
+    const data: LaunchApiResponse = await res.json();
+    return { launches: data.results.map(mapLaunch), next: data.next };
+  } catch (e) {
+    console.error('Failed to fetch launches in range:', e);
+    return { launches: [], next: null };
+  }
+}
+
 export async function fetchPreviousLaunches(): Promise<LaunchPage> {
   try {
     const res = await fetch(

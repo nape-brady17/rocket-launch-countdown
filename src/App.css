@@ -78,6 +78,36 @@
   box-shadow: 0 4px 20px rgba(0, 0, 0, 0.3);
 }
 
+.launchList .launchCard {
+  background: linear-gradient(135deg, rgba(129, 140, 248, 0.06) 0%, #2b2b2b 50%);
+  border-color: rgba(129, 140, 248, 0.1);
+  overflow: hidden;
+  transition: border-color 0.2s, background 0.3s, box-shadow 0.2s;
+}
+
+.launchList .launchCard::before {
+  content: '';
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: 4px;
+  height: 100%;
+  background: linear-gradient(180deg, #818cf8, #6366f1);
+  border-radius: 4px 0 0 4px;
+  opacity: 0.5;
+  transition: opacity 0.2s;
+}
+
+.launchList .launchCard:hover {
+  border-color: rgba(129, 140, 248, 0.25);
+  background: linear-gradient(135deg, rgba(129, 140, 248, 0.1) 0%, #303030 50%);
+  box-shadow: 0 4px 24px rgba(0, 0, 0, 0.4);
+}
+
+.launchList .launchCard:hover::before {
+  opacity: 0.85;
+}
+
 @keyframes cardIn {
   from { opacity: 0; transform: translateY(12px); }
   to { opacity: 1; transform: translateY(0); }
@@ -264,11 +294,17 @@
   display: flex;
   flex-direction: column;
   align-items: center;
-  background: #1e1e1e;
-  border: 1px solid #2a2a2a;
+  background: linear-gradient(135deg, rgba(129, 140, 248, 0.04) 0%, #1e1e1e 50%);
+  border: 1px solid rgba(129, 140, 248, 0.08);
   border-radius: 12px;
   padding: 1rem 2rem;
   min-width: 120px;
+  transition: border-color 0.2s, background 0.3s;
+}
+
+.statCard:hover {
+  border-color: rgba(129, 140, 248, 0.2);
+  background: linear-gradient(135deg, rgba(129, 140, 248, 0.07) 0%, #1e1e1e 50%);
 }
 
 .statNumber {
