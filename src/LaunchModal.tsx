@@ -2,6 +2,25 @@ import { useEffect } from 'react';
 import type { Launch } from './types';
 import './LaunchModal.css';
 
+const statusColors: Record<string, string> = {
+  'Go for Launch': '#22c55e',
+  'Go': '#22c55e',
+  'Success': '#22c55e',
+  'Hold': '#eab308',
+  'TBD': '#6b7280',
+  'TBC': '#6b7280',
+  'Failure': '#ef4444',
+  'Failed': '#ef4444',
+  'Launch Successful': '#22c55e',
+  'Launch Failure': '#ef4444',
+};
+
+function statusStyle(status: string): React.CSSProperties {
+  const color = statusColors[status];
+  if (!color) return {};
+  return { color };
+}
+
 interface Props {
   launch: Launch;
   onClose: () => void;
@@ -9,27 +28,31 @@ interface Props {
 
 export default function LaunchModal({ launch, onClose }: Props) {
   useEffect(() => {
+    document.body.style.overflow = 'hidden';
     const onKey = (e: KeyboardEvent) => {
       if (e.key === 'Escape') onClose();
     };
     document.addEventListener('keydown', onKey);
-    return () => document.removeEventListener('keydown', onKey);
+    return () => {
+      document.body.style.overflow = '';
+      document.removeEventListener('keydown', onKey);
+    };
   }, [onClose]);
+
+  const hasImage = Boolean(launch.image);
 
   return (
     <div className="modalBackdrop" onClick={onClose}>
       <div className="modalContent" onClick={e => e.stopPropagation()}>
         <button className="modalClose" onClick={onClose}>×</button>
 
-        {launch.image && (
-          <img
-            className="modalImage"
-            src={launch.image}
-            alt={launch.name}
-          />
+        {hasImage ? (
+          <img className="modalImage" src={launch.image!} alt={launch.name} />
+        ) : (
+          <div className="modalImagePlaceholder" />
         )}
 
-        <div className="modalBody">
+        <div className={`modalBody${hasImage ? '' : ' noImage'}`}>
           <h2 className="modalName">{launch.name}</h2>
           <p className="modalDate">{new Date(launch.net).toLocaleString()}</p>
 
@@ -37,7 +60,7 @@ export default function LaunchModal({ launch, onClose }: Props) {
             {launch.status && (
               <div className="modalField">
                 <span className="modalLabel">Status</span>
-                <span className="modalValue">{launch.status}</span>
+                <span className="modalValue" style={statusStyle(launch.status)}>{launch.status}</span>
               </div>
             )}
             {launch.provider && (
@@ -78,7 +101,7 @@ export default function LaunchModal({ launch, onClose }: Props) {
             )}
             {launch.probability != null && (
               <div className="modalField">
-                <span className="modalLabel">Weather Probability</span>
+                <span className="modalLabel">Probability</span>
                 <span className="modalValue">{launch.probability}%</span>
               </div>
             )}

@@ -3,30 +3,14 @@ import type { Launch } from './types';
 import { fetchUpcomingLaunches, fetchPreviousLaunches, fetchLaunchPage, fetchLaunchStats, getCountdownTime } from './backend/data';
 import type { LaunchStats } from './backend/data';
 import LaunchModal from './LaunchModal';
+import CalendarView from './CalendarView';
+import CountdownDisplay from './CountdownDisplay';
 import './App.css';
-
-const labels = ['Days', 'Hours', 'Mins', 'Secs'];
-
-function CountdownDisplay({ countdown }: { countdown: [number, number, number, number] }) {
-  return (
-    <div className="countdownContainer">
-      <span className="countdownPrefix">T&minus;</span>
-      {countdown.map((value, i) => (
-        <div className="countdownBlock" key={labels[i]}>
-          <div className="countdownValue">
-            {value.toString().padStart(2, '0')}
-          </div>
-          <div className="countdownLabel">{labels[i]}</div>
-        </div>
-      ))}
-    </div>
-  );
-}
 
 function App() {
   const [launches, setLaunches] = useState<Launch[]>([]);
   const [viewTitle, setViewTitle] = useState<string>('');
-  const [viewMode, setViewMode] = useState<'upcoming' | 'previous' | null>(null);
+  const [viewMode, setViewMode] = useState<'upcoming' | 'previous' | 'calendar' | null>(null);
   const [nextLaunch, setNextLaunch] = useState<Launch | null>(null);
   const [nextLaunchCountdown, setNextLaunchCountdown] = useState<[number, number, number, number]>([0, 0, 0, 0]);
   const [launchCountdowns, setLaunchCountdowns] = useState<Record<string, [number, number, number, number]>>({});
@@ -121,6 +105,20 @@ function App() {
     }
   };
 
+  const handleShowCalendar = () => {
+    if (viewMode === 'calendar') {
+      setViewMode(null);
+      setLaunches([]);
+      setViewTitle('');
+      setNextUrl(null);
+      return;
+    }
+    setLaunches([]);
+    setViewTitle('');
+    setViewMode('calendar');
+    setNextUrl(null);
+  };
+
   const handleLoadMore = async () => {
     if (!nextUrl) return;
     setIsLoadingMore(true);
@@ -149,6 +147,12 @@ function App() {
           onClick={handleShowPrevious}
         >
           Previous
+        </button>
+        <button
+          className={`tab ${viewMode === 'calendar' ? 'active' : ''}`}
+          onClick={handleShowCalendar}
+        >
+          Calendar
         </button>
       </div>
 
@@ -192,7 +196,13 @@ function App() {
         </section>
       )}
 
-      {viewMode && (
+      {viewMode === 'calendar' && (
+        <section className="section">
+          <CalendarView onSelectLaunch={(l) => setSelectedLaunch(l)} />
+        </section>
+      )}
+
+      {viewMode && viewMode !== 'calendar' && (
         <section className="section">
           <h2 className="sectionTitle">{viewTitle}</h2>
           {isLoading ? (

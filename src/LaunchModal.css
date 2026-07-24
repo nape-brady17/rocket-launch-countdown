@@ -63,6 +63,16 @@
   scrollbar-color: #444 transparent;
 }
 
+.modalBody.noImage {
+  padding-top: 3.25rem;
+}
+
+.modalImagePlaceholder {
+  width: 100%;
+  height: 80px;
+  background: linear-gradient(135deg, rgba(129, 140, 248, 0.06), transparent);
+}
+
 .modalBody::-webkit-scrollbar {
   width: 6px;
 }
