@@ -29,6 +29,7 @@ interface CacheEntry {
 }
 
 const cache = new Map<string, CacheEntry>();
+const inflight = new Map<string, Promise<CacheEntry>>();
 
 function serveStatic(res: http.ServerResponse, filePath: string): void {
   fs.readFile(filePath, (err, data) => {
@@ -87,21 +88,28 @@ async function serveFromLL(path: string): Promise<{ entry: CacheEntry; fromCache
     return { entry: cached, fromCache: true };
   }
 
-  try {
-    const entry = await fetchLL(path);
-    const rewritten = {
-      ...entry,
-      data: rewriteUrls(entry.data),
-    };
+  if (inflight.has(path)) {
+    const entry = await inflight.get(path)!;
+    return { entry, fromCache: false };
+  }
+
+  const promise = fetchLL(path).then(entry => {
+    const rewritten = { ...entry, data: rewriteUrls(entry.data) };
     cache.set(path, rewritten);
-    return { entry: rewritten, fromCache: false };
-  } catch (err) {
+    inflight.delete(path);
+    return rewritten;
+  }).catch(err => {
+    inflight.delete(path);
     if (cached) {
       console.warn(`LL API error for ${path}, serving stale cache`);
-      return { entry: cached, fromCache: true };
+      return cached;
     }
     throw err;
-  }
+  });
+
+  inflight.set(path, promise);
+  const entry = await promise;
+  return { entry, fromCache: false };
 }
 
 const server = http.createServer(async (req, res) => {
