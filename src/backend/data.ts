@@ -1,8 +1,15 @@
 import type { Launch, LaunchApiResponse } from '../types';
 
-// API base: lldev = unlimited requests, less up-to-date (use for development)
-//           ll     = production endpoint, rate-limited (switch for production use)
+const API_BASE = '/api';
 
+function apiFetch(path: string): Promise<Response> {
+  return fetch(`${API_BASE}${path}`);
+}
+
+/**
+ * Compute the time remaining until a launch date.
+ * Returns [days, hours, minutes, seconds], or all zeros if the date is past or missing.
+ */
 export function getCountdownTime(launchDate: string | undefined): [number, number, number, number] {
   if (!launchDate) return [0, 0, 0, 0];
 
@@ -39,20 +46,23 @@ function mapLaunch(result: LaunchApiResponse['results'][number]): Launch {
     orbit: result.mission?.orbit?.name ?? null,
     pad: result.pad.name,
     location: result.pad.location.name,
-    image: result.image,
+    image: result.image?.image_url ?? null,
     probability: result.probability,
     webcastLive: result.webcast_live,
   };
 }
 
+function toLaunchPage(data: LaunchApiResponse): LaunchPage {
+  return { launches: data.results.map(mapLaunch), next: data.next };
+}
+
 export async function fetchUpcomingLaunches(): Promise<LaunchPage> {
+  // Location 27 = Cape Canaveral SFS, 12 = Kennedy Space Center.
+  // Status 1 = Go, 8 = Go for Launch.
   try {
-    const res = await fetch(
-      'https://lldev.thespacedevs.com/2.2.0/launch/upcoming/?location__ids=27,12&status__ids=1,8&limit=5',
-      { mode: 'cors' },
-    );
+    const res = await apiFetch('/launches/upcoming/?location__ids=27,12&status__ids=1,8&limit=5');
     const data: LaunchApiResponse = await res.json();
-    return { launches: data.results.map(mapLaunch), next: data.next };
+    return toLaunchPage(data);
   } catch (e) {
     console.error('Failed to fetch upcoming launches:', e);
     return { launches: [], next: null };
@@ -60,10 +70,13 @@ export async function fetchUpcomingLaunches(): Promise<LaunchPage> {
 }
 
 export async function fetchLaunchPage(url: string): Promise<LaunchPage> {
+  // `url` is the relative `next` path returned by a previous response,
+  // e.g. "/launches/upcoming/?offset=5&limit=5".
   try {
-    const res = await fetch(url, { mode: 'cors' });
+    const path = url.startsWith('/') ? url : `/${url}`;
+    const res = await apiFetch(path);
     const data: LaunchApiResponse = await res.json();
-    return { launches: data.results.map(mapLaunch), next: data.next };
+    return toLaunchPage(data);
   } catch (e) {
     console.error('Failed to fetch launch page:', e);
     return { launches: [], next: null };
@@ -81,9 +94,9 @@ function formatDate(d: Date): string {
 }
 
 export async function fetchLaunchStats(): Promise<LaunchStats> {
+  // Each query uses limit=1 to minimize payload — we only need the count.
   const now = new Date();
   const yr = now.getFullYear();
-  const base = 'https://lldev.thespacedevs.com/2.2.0/launch';
   const loc = 'location__ids=27,12';
 
   const yearStart = `${yr}-01-01`;
@@ -100,9 +113,9 @@ export async function fetchLaunchStats(): Promise<LaunchStats> {
 
   try {
     const [yearRes, monthRes, weekRes] = await Promise.all([
-      fetch(`${base}/?${loc}&net__gte=${yearStart}&net__lte=${yearEnd}&limit=1`, { mode: 'cors' }),
-      fetch(`${base}/?${loc}&net__gte=${monthStart}&net__lte=${monthEnd}&limit=1`, { mode: 'cors' }),
-      fetch(`${base}/?${loc}&net__gte=${formatDate(weekStart)}&net__lte=${formatDate(weekEnd)}&limit=1`, { mode: 'cors' }),
+      apiFetch(`/launches/?${loc}&net__gte=${yearStart}&net__lte=${yearEnd}&limit=1`),
+      apiFetch(`/launches/?${loc}&net__gte=${monthStart}&net__lte=${monthEnd}&limit=1`),
+      apiFetch(`/launches/?${loc}&net__gte=${formatDate(weekStart)}&net__lte=${formatDate(weekEnd)}&limit=1`),
     ]);
 
     const [yearData, monthData, weekData] = await Promise.all([
@@ -123,13 +136,11 @@ export async function fetchLaunchStats(): Promise<LaunchStats> {
 }
 
 export async function fetchLaunchesInRange(gte: string, lte: string): Promise<LaunchPage> {
+  // Used by CalendarView to fill a month grid. Fetches up to 50 launches in the date range.
   try {
-    const res = await fetch(
-      `https://lldev.thespacedevs.com/2.2.0/launch/?location__ids=27,12&net__gte=${gte}&net__lte=${lte}&limit=50`,
-      { mode: 'cors' },
-    );
+    const res = await apiFetch(`/launches/?location__ids=27,12&net__gte=${gte}&net__lte=${lte}&limit=50`);
     const data: LaunchApiResponse = await res.json();
-    return { launches: data.results.map(mapLaunch), next: data.next };
+    return toLaunchPage(data);
   } catch (e) {
     console.error('Failed to fetch launches in range:', e);
     return { launches: [], next: null };
@@ -137,13 +148,11 @@ export async function fetchLaunchesInRange(gte: string, lte: string): Promise<La
 }
 
 export async function fetchPreviousLaunches(): Promise<LaunchPage> {
+  // Location 27 = Cape Canaveral SFS, 12 = Kennedy Space Center.
   try {
-    const res = await fetch(
-      'https://lldev.thespacedevs.com/2.2.0/launch/previous/?location__ids=27,12&limit=5',
-      { mode: 'cors' },
-    );
+    const res = await apiFetch('/launches/previous/?location__ids=27,12&limit=5');
     const data: LaunchApiResponse = await res.json();
-    return { launches: data.results.map(mapLaunch), next: data.next };
+    return toLaunchPage(data);
   } catch (e) {
     console.error('Failed to fetch previous launches:', e);
     return { launches: [], next: null };

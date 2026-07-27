@@ -2,9 +2,9 @@ import { useEffect, useState } from 'react';
 import type { Launch } from './types';
 import { fetchUpcomingLaunches, fetchPreviousLaunches, fetchLaunchPage, fetchLaunchStats, getCountdownTime } from './backend/data';
 import type { LaunchStats } from './backend/data';
-import LaunchModal from './LaunchModal';
-import CalendarView from './CalendarView';
-import CountdownDisplay from './CountdownDisplay';
+import LaunchModal from './components/LaunchModal';
+import CalendarView from './components/CalendarView';
+import CountdownDisplay from './components/CountdownDisplay';
 import './App.css';
 
 function App() {

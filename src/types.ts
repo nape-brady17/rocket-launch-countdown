@@ -71,6 +71,13 @@ export interface LaunchApiPad {
   longitude: string;
 }
 
+export interface LaunchApiImage {
+  id: number;
+  name: string;
+  image_url: string;
+  thumbnail_url: string;
+}
+
 export interface LaunchApiResult {
   id: string;
   name: string;
@@ -80,7 +87,7 @@ export interface LaunchApiResult {
   rocket: LaunchApiRocket;
   mission: LaunchApiMission | null;
   pad: LaunchApiPad;
-  image: string | null;
+  image: LaunchApiImage | null;
   webcast_live: boolean;
   probability: number | null;
   failreason: string;

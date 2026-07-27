@@ -1,5 +1,5 @@
 import { useEffect } from 'react';
-import type { Launch } from './types';
+import type { Launch } from '../types';
 import './LaunchModal.css';
 
 const statusColors: Record<string, string> = {
