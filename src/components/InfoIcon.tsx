@@ -4,6 +4,7 @@ import './InfoIcon.css';
 const VIEW_INFO: Record<string, string[]> = {
   home: [
     'Only Florida launches (KSC + CCSFS)',
+    'Includes only completed launches',
     'Powered by Launch Library 2 which may contain errors',
   ],
   upcoming: [

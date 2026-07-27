@@ -108,9 +108,11 @@ export async function fetchLaunchStats(): Promise<LaunchStats> {
     const res = await apiFetch(`/launches/?${loc}&net__gte=${yearStart}&net__lte=${yearEnd}&limit=500`);
     const data: LaunchApiResponse = await res.json();
 
+    const completedStatuses = new Set([3, 4, 5]);
     let monthCount = 0;
     let weekCount = 0;
     for (const result of data.results) {
+      if (!completedStatuses.has(result.status.id)) continue;
       const net = result.net.split('T')[0];
       if (net >= formatDate(weekStart) && net <= formatDate(weekEnd)) {
         weekCount++;
