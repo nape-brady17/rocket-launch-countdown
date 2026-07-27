@@ -227,8 +227,11 @@ function App() {
                 {launches.slice(0, visibleCount).map((launch, index) => (
                   <div
                     key={launch.id || index}
-                    className="launchCard"
-                    style={{ animationDelay: `${index * 0.06}s` }}
+                    className={`launchCard${launch.image ? ' hasImage' : ''}`}
+                    style={{
+                      animationDelay: `${index * 0.06}s`,
+                      ...(launch.image ? { backgroundImage: `url(${launch.image})` } : {}),
+                    }}
                     onClick={() => setSelectedLaunch(launch)}
                   >
                     <div className="launchCardHeader">

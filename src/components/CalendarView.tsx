@@ -60,9 +60,10 @@ function CalendarView({ allLaunches, bounds, onSelectLaunch }: { allLaunches: La
   const atStart = year === bounds.startYear && month === bounds.startMonth;
   const atEnd = year === bounds.endYear && month === bounds.endMonth;
 
-  const prev = () => { if (!atStart) setCursor(new Date(year, month - 1, 1)); };
-  const next = () => { if (!atEnd) setCursor(new Date(year, month + 1, 1)); };
+  const prev = () => { if (!atStart) { setSelected(null); setCursor(new Date(year, month - 1, 1)); } };
+  const next = () => { if (!atEnd) { setSelected(null); setCursor(new Date(year, month + 1, 1)); } };
   const goToday = () => {
+    setSelected(null);
     const n = new Date();
     setCursor(new Date(n.getFullYear(), n.getMonth(), 1));
   };
@@ -148,7 +149,8 @@ function CalendarView({ allLaunches, bounds, onSelectLaunch }: { allLaunches: La
             selectedLaunches.map(l => (
               <div
                 key={l.id}
-                className="launchCard"
+                className={`launchCard${l.image ? ' hasImage' : ''}`}
+                style={l.image ? { backgroundImage: `url(${l.image})` } : undefined}
                 onClick={() => onSelectLaunch(l)}
               >
                 <div className="launchCardHeader">
