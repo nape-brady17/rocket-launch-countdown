@@ -2,8 +2,17 @@ import type { Launch, LaunchApiResponse } from '../types';
 
 const API_BASE = '/api';
 
+let lastSource = 'live';
+
+export function getLastDataSource(): string {
+  return lastSource;
+}
+
 function apiFetch(path: string): Promise<Response> {
-  return fetch(`${API_BASE}${path}`);
+  return fetch(`${API_BASE}${path}`).then(res => {
+    lastSource = res.headers.get('X-Data-Source') || lastSource;
+    return res;
+  });
 }
 
 /**
@@ -60,25 +69,11 @@ export async function fetchUpcomingLaunches(): Promise<LaunchPage> {
   // Location 27 = Cape Canaveral SFS, 12 = Kennedy Space Center.
   // Status 1 = Go, 8 = Go for Launch.
   try {
-    const res = await apiFetch('/launches/upcoming/?location__ids=27,12&status__ids=1,8&limit=5');
+    const res = await apiFetch('/launches/upcoming/?location__ids=27,12&status__ids=1,8&limit=20');
     const data: LaunchApiResponse = await res.json();
     return toLaunchPage(data);
   } catch (e) {
     console.error('Failed to fetch upcoming launches:', e);
-    return { launches: [], next: null };
-  }
-}
-
-export async function fetchLaunchPage(url: string): Promise<LaunchPage> {
-  // `url` is the relative `next` path returned by a previous response,
-  // e.g. "/launches/upcoming/?offset=5&limit=5".
-  try {
-    const path = url.startsWith('/') ? url : `/${url}`;
-    const res = await apiFetch(path);
-    const data: LaunchApiResponse = await res.json();
-    return toLaunchPage(data);
-  } catch (e) {
-    console.error('Failed to fetch launch page:', e);
     return { launches: [], next: null };
   }
 }
@@ -94,11 +89,9 @@ function formatDate(d: Date): string {
 }
 
 export async function fetchLaunchStats(): Promise<LaunchStats> {
-  // Each query uses limit=1 to minimize payload — we only need the count.
   const now = new Date();
   const yr = now.getFullYear();
   const loc = 'location__ids=27,12';
-
   const yearStart = `${yr}-01-01`;
   const yearEnd = `${yr}-12-31`;
 
@@ -112,22 +105,25 @@ export async function fetchLaunchStats(): Promise<LaunchStats> {
   weekEnd.setDate(weekEnd.getDate() + 6);
 
   try {
-    const [yearRes, monthRes, weekRes] = await Promise.all([
-      apiFetch(`/launches/?${loc}&net__gte=${yearStart}&net__lte=${yearEnd}&limit=1`),
-      apiFetch(`/launches/?${loc}&net__gte=${monthStart}&net__lte=${monthEnd}&limit=1`),
-      apiFetch(`/launches/?${loc}&net__gte=${formatDate(weekStart)}&net__lte=${formatDate(weekEnd)}&limit=1`),
-    ]);
+    const res = await apiFetch(`/launches/?${loc}&net__gte=${yearStart}&net__lte=${yearEnd}&limit=500`);
+    const data: LaunchApiResponse = await res.json();
 
-    const [yearData, monthData, weekData] = await Promise.all([
-      yearRes.json(),
-      monthRes.json(),
-      weekRes.json(),
-    ]);
+    let monthCount = 0;
+    let weekCount = 0;
+    for (const result of data.results) {
+      const net = result.net.split('T')[0];
+      if (net >= formatDate(weekStart) && net <= formatDate(weekEnd)) {
+        weekCount++;
+      }
+      if (net >= monthStart && net <= monthEnd) {
+        monthCount++;
+      }
+    }
 
     return {
-      year: (yearData as { count: number }).count ?? 0,
-      month: (monthData as { count: number }).count ?? 0,
-      week: (weekData as { count: number }).count ?? 0,
+      year: data.count,
+      month: monthCount,
+      week: weekCount,
     };
   } catch (e) {
     console.error('Failed to fetch launch stats:', e);
@@ -135,26 +131,33 @@ export async function fetchLaunchStats(): Promise<LaunchStats> {
   }
 }
 
-export async function fetchLaunchesInRange(gte: string, lte: string): Promise<LaunchPage> {
-  // Used by CalendarView to fill a month grid. Fetches up to 50 launches in the date range.
-  try {
-    const res = await apiFetch(`/launches/?location__ids=27,12&net__gte=${gte}&net__lte=${lte}&limit=50`);
-    const data: LaunchApiResponse = await res.json();
-    return toLaunchPage(data);
-  } catch (e) {
-    console.error('Failed to fetch launches in range:', e);
-    return { launches: [], next: null };
-  }
-}
-
 export async function fetchPreviousLaunches(): Promise<LaunchPage> {
   // Location 27 = Cape Canaveral SFS, 12 = Kennedy Space Center.
   try {
-    const res = await apiFetch('/launches/previous/?location__ids=27,12&limit=5');
+    const res = await apiFetch('/launches/previous/?location__ids=27,12&limit=20');
     const data: LaunchApiResponse = await res.json();
     return toLaunchPage(data);
   } catch (e) {
     console.error('Failed to fetch previous launches:', e);
+    return { launches: [], next: null };
+  }
+}
+
+export async function fetchCalendarLaunches(): Promise<LaunchPage> {
+  const now = new Date();
+  const start = new Date(now);
+  start.setMonth(start.getMonth() - 6);
+  const end = new Date(now);
+  end.setMonth(end.getMonth() + 6);
+  const gte = formatDate(start);
+  const lte = formatDate(end);
+
+  try {
+    const res = await apiFetch(`/launches/?location__ids=27,12&net__gte=${gte}&net__lte=${lte}&limit=500`);
+    const data: LaunchApiResponse = await res.json();
+    return toLaunchPage(data);
+  } catch (e) {
+    console.error('Failed to fetch calendar launches:', e);
     return { launches: [], next: null };
   }
 }

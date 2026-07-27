@@ -4,6 +4,7 @@ import path from 'path';
 import { fileURLToPath } from 'url';
 
 const LL_API_BASE = 'https://ll.thespacedevs.com/2.3.0';
+const LLDEV_API_BASE = 'https://lldev.thespacedevs.com/2.3.0';
 const PORT = parseInt(process.env.PORT || '3001', 10);
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
@@ -56,10 +57,10 @@ function rewriteUrls(data: unknown): unknown {
   const obj = data as Record<string, unknown>;
 
   if (obj.next && typeof obj.next === 'string') {
-    obj.next = obj.next.replace(LL_API_BASE, '');
+    obj.next = obj.next.replace(LL_API_BASE, '').replace(LLDEV_API_BASE, '');
   }
   if (obj.previous && typeof obj.previous === 'string') {
-    obj.previous = obj.previous.replace(LL_API_BASE, '');
+    obj.previous = obj.previous.replace(LL_API_BASE, '').replace(LLDEV_API_BASE, '');
   }
 
   return obj;
@@ -73,64 +74,79 @@ function makeEmptyPage(): CacheEntry {
   };
 }
 
-async function fetchLL(path: string): Promise<CacheEntry> {
-  if (Date.now() < rateLimitedUntil) {
-    throw new Error('Rate limited');
-  }
-
-  const url = `${LL_API_BASE}${path}`;
+async function fetchFrom(base: string, path: string, label: string): Promise<CacheEntry> {
+  const url = `${base}${path}`;
   const res = await fetch(url, { mode: 'cors' });
   const data = await res.json();
 
-  if (res.status === 429) {
-    const retryAfter = parseInt(res.headers.get('Retry-After') || '3600', 10);
-    rateLimitedUntil = Date.now() + retryAfter * 1000;
-    console.warn(`Rate limited until ${new Date(rateLimitedUntil).toISOString()}`);
-    throw new Error(`Rate limited: ${JSON.stringify(data)}`);
-  }
-
   if (!res.ok) {
-    throw new Error(`LL API error ${res.status}: ${JSON.stringify(data)}`);
+    throw new Error(`${label} API error ${res.status}: ${JSON.stringify(data)}`);
   }
 
-  return {
-    data,
-    status: res.status,
-    fetchedAt: Date.now(),
-  };
+  return { data, status: res.status, fetchedAt: Date.now() };
 }
 
-async function serveFromLL(path: string): Promise<{ entry: CacheEntry; fromCache: boolean }> {
+async function fetchLL(path: string): Promise<{ entry: CacheEntry; source: string }> {
+  if (Date.now() < rateLimitedUntil) {
+    console.warn('LL rate limited, using lldev fallback');
+    const entry = await fetchFrom(LLDEV_API_BASE, path, 'lldev');
+    return { entry, source: 'fallback' };
+  }
+
+  try {
+    const entry = await fetchFrom(LL_API_BASE, path, 'LL');
+    return { entry, source: 'live' };
+  } catch (err) {
+    const message = String(err);
+    if (message.includes('429')) {
+      rateLimitedUntil = Date.now() + 3600 * 1000;
+      console.warn(`LL rate limited, falling back to lldev until ${new Date(rateLimitedUntil).toISOString()}`);
+      try {
+        const entry = await fetchFrom(LLDEV_API_BASE, path, 'lldev');
+        return { entry, source: 'fallback' };
+      } catch (lldevErr) {
+        throw new Error(`LL rate limited and lldev fallback failed: ${String(lldevErr)}`);
+      }
+    }
+    throw err;
+  }
+}
+
+async function serveFromLL(path: string): Promise<{ entry: CacheEntry; source: string }> {
   const cached = cache.get(path);
 
   if (cached && Date.now() - cached.fetchedAt < TTL_MS) {
-    return { entry: cached, fromCache: true };
+    return { entry: cached, source: 'cache' };
   }
 
   if (inflight.has(path)) {
     const entry = await inflight.get(path)!;
-    return { entry, fromCache: false };
+    return { entry, source: 'cache' };
   }
 
-  const promise = fetchLL(path).then(entry => {
-    const rewritten = { ...entry, data: rewriteUrls(entry.data) };
-    cache.set(path, rewritten);
-    inflight.delete(path);
-    return rewritten;
-  }).catch(err => {
-    inflight.delete(path);
-    if (cached) {
-      console.warn(`LL API error for ${path}, serving stale cache`);
-      return cached;
-    }
-    const empty = makeEmptyPage();
-    cache.set(path, empty);
-    return empty;
-  });
+  inflight.set(path, new Promise(() => {})); // placeholder
 
-  inflight.set(path, promise);
-  const entry = await promise;
-  return { entry, fromCache: false };
+  const promise = (async (): Promise<{ entry: CacheEntry; source: string }> => {
+    try {
+      const { entry, source } = await fetchLL(path);
+      const rewritten = { ...entry, data: rewriteUrls(entry.data) };
+      cache.set(path, rewritten);
+      return { entry: rewritten, source };
+    } catch (err) {
+      if (cached) {
+        console.warn(`LL API error for ${path}, serving stale cache`);
+        return { entry: cached, source: 'stale' };
+      }
+      const empty = makeEmptyPage();
+      cache.set(path, empty);
+      return { entry: empty, source: 'empty' };
+    }
+  })();
+
+  inflight.set(path, promise.then(r => r.entry));
+  const result = await promise;
+  inflight.delete(path);
+  return result;
 }
 
 const server = http.createServer(async (req, res) => {
@@ -158,10 +174,11 @@ const server = http.createServer(async (req, res) => {
 
   if (url.pathname.startsWith('/api')) {
     try {
-      const { entry } = await serveFromLL(llPath);
+      const { entry, source } = await serveFromLL(llPath);
       res.writeHead(entry.status, {
         ...cors,
         'Content-Type': 'application/json',
+        'X-Data-Source': source,
       });
       res.end(JSON.stringify(entry.data));
     } catch (err) {

@@ -1,0 +1,44 @@
+.infoIcon {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  cursor: default;
+  user-select: none;
+  margin-left: 0.5rem;
+}
+
+.infoIconTrigger {
+  font-size: 1.1rem;
+  color: #666;
+  transition: color 0.15s;
+  display: block;
+}
+
+.infoIcon:hover .infoIconTrigger {
+  color: #818cf8;
+}
+
+.infoTooltip {
+  display: none;
+  position: absolute;
+  bottom: calc(100% + 8px);
+  right: 0;
+  background: #1a1a2e;
+  border: 1px solid rgba(129, 140, 248, 0.3);
+  border-radius: 8px;
+  padding: 0.6rem 0.75rem;
+  font-size: 0.75rem;
+  line-height: 1.5;
+  color: #ccc;
+  white-space: nowrap;
+  z-index: 10;
+  flex-direction: column;
+}
+
+.infoIcon:hover .infoTooltip {
+  display: flex;
+}
+
+.infoTooltip .warn {
+  color: #f59e0b;
+}

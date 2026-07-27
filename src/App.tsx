@@ -1,10 +1,11 @@
 import { useEffect, useState } from 'react';
 import type { Launch } from './types';
-import { fetchUpcomingLaunches, fetchPreviousLaunches, fetchLaunchPage, fetchLaunchStats, getCountdownTime } from './backend/data';
+import { fetchUpcomingLaunches, fetchPreviousLaunches, fetchLaunchStats, fetchCalendarLaunches, getCountdownTime } from './backend/data';
 import type { LaunchStats } from './backend/data';
 import LaunchModal from './components/LaunchModal';
 import CalendarView from './components/CalendarView';
 import CountdownDisplay from './components/CountdownDisplay';
+import InfoIcon from './components/InfoIcon';
 import './App.css';
 
 function App() {
@@ -15,10 +16,11 @@ function App() {
   const [nextLaunchCountdown, setNextLaunchCountdown] = useState<[number, number, number, number]>([0, 0, 0, 0]);
   const [launchCountdowns, setLaunchCountdowns] = useState<Record<string, [number, number, number, number]>>({});
   const [isLoading, setIsLoading] = useState(false);
-  const [isLoadingMore, setIsLoadingMore] = useState(false);
   const [selectedLaunch, setSelectedLaunch] = useState<Launch | null>(null);
   const [stats, setStats] = useState<LaunchStats | null>(null);
-  const [nextUrl, setNextUrl] = useState<string | null>(null);
+  const [visibleCount, setVisibleCount] = useState(5);
+  const [calendarLaunches, setCalendarLaunches] = useState<Launch[]>([]);
+  const [calendarBounds, setCalendarBounds] = useState<{ startYear: number; startMonth: number; endYear: number; endMonth: number } | null>(null);
 
   useEffect(() => {
     const fetchNextLaunch = async () => {
@@ -64,7 +66,7 @@ function App() {
       setViewMode(null);
       setLaunches([]);
       setViewTitle('');
-      setNextUrl(null);
+      setVisibleCount(5);
       return;
     }
     setIsLoading(true);
@@ -72,7 +74,7 @@ function App() {
       const page = await fetchUpcomingLaunches();
       const filtered = page.launches.filter(l => l.name !== nextLaunch?.name);
       setLaunches(filtered);
-      setNextUrl(page.next);
+      setVisibleCount(5);
       setViewTitle('Upcoming Launches');
       setViewMode('upcoming');
     } catch (error) {
@@ -87,14 +89,14 @@ function App() {
       setViewMode(null);
       setLaunches([]);
       setViewTitle('');
-      setNextUrl(null);
+      setVisibleCount(5);
       return;
     }
     setIsLoading(true);
     try {
       const page = await fetchPreviousLaunches();
       setLaunches(page.launches);
-      setNextUrl(page.next);
+      setVisibleCount(5);
       setViewTitle('Previous Launches');
       setViewMode('previous');
       setLaunchCountdowns({});
@@ -105,32 +107,37 @@ function App() {
     }
   };
 
-  const handleShowCalendar = () => {
+  const handleShowCalendar = async () => {
     if (viewMode === 'calendar') {
       setViewMode(null);
       setLaunches([]);
       setViewTitle('');
-      setNextUrl(null);
       return;
     }
     setLaunches([]);
     setViewTitle('');
     setViewMode('calendar');
-    setNextUrl(null);
+    if (calendarLaunches.length === 0) {
+      setIsLoading(true);
+      try {
+        const page = await fetchCalendarLaunches();
+        setCalendarLaunches(page.launches);
+        const now = new Date();
+        const start = new Date(now);
+        start.setMonth(start.getMonth() - 6);
+        const end = new Date(now);
+        end.setMonth(end.getMonth() + 6);
+        setCalendarBounds({ startYear: start.getFullYear(), startMonth: start.getMonth(), endYear: end.getFullYear(), endMonth: end.getMonth() });
+      } catch (error) {
+        console.log('An error occurred fetching calendar launches: ', error);
+      } finally {
+        setIsLoading(false);
+      }
+    }
   };
 
-  const handleLoadMore = async () => {
-    if (!nextUrl) return;
-    setIsLoadingMore(true);
-    try {
-      const page = await fetchLaunchPage(nextUrl);
-      setLaunches(prev => [...prev, ...page.launches]);
-      setNextUrl(page.next);
-    } catch (error) {
-      console.log('An error occurred loading more launches: ', error);
-    } finally {
-      setIsLoadingMore(false);
-    }
+  const handleLoadMore = () => {
+    setVisibleCount(prev => Math.min(prev + 5, launches.length));
   };
 
   return (
@@ -178,7 +185,7 @@ function App() {
 
       {!viewMode && stats && (
         <section className="section">
-          <h2 className="sectionTitle">Florida Launches</h2>
+          <h2 className="sectionTitle">Florida Launches<InfoIcon view="home" /></h2>
           <div className="statsRow">
             <div className="statCard">
               <span className="statNumber">{stats.week}</span>
@@ -198,13 +205,18 @@ function App() {
 
       {viewMode === 'calendar' && (
         <section className="section">
-          <CalendarView onSelectLaunch={(l) => setSelectedLaunch(l)} />
+          <h2 className="sectionTitle">Calendar<InfoIcon view="calendar" /></h2>
+          {isLoading ? (
+            <p className="loading">Loading...</p>
+          ) : (
+            <CalendarView allLaunches={calendarLaunches} bounds={calendarBounds!} onSelectLaunch={(l) => setSelectedLaunch(l)} />
+          )}
         </section>
       )}
 
       {viewMode && viewMode !== 'calendar' && (
         <section className="section">
-          <h2 className="sectionTitle">{viewTitle}</h2>
+          <h2 className="sectionTitle">{viewTitle}<InfoIcon view={viewMode} /></h2>
           {isLoading ? (
             <p className="loading">Loading...</p>
           ) : launches.length === 0 ? (
@@ -212,7 +224,7 @@ function App() {
           ) : (
             <>
               <div className="launchList">
-                {launches.map((launch, index) => (
+                {launches.slice(0, visibleCount).map((launch, index) => (
                   <div
                     key={launch.id || index}
                     className="launchCard"
@@ -230,9 +242,9 @@ function App() {
                   </div>
                 ))}
               </div>
-              {nextUrl && (
-                <button className="loadMore" onClick={handleLoadMore} disabled={isLoadingMore}>
-                  {isLoadingMore ? 'Loading...' : 'Load More'}
+              {visibleCount < launches.length && (
+                <button className="loadMore" onClick={handleLoadMore}>
+                  Load More
                 </button>
               )}
             </>

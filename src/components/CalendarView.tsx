@@ -1,6 +1,6 @@
 import { useState, useEffect, useMemo, useCallback } from 'react';
 import type { Launch } from '../types';
-import { fetchLaunchesInRange, getCountdownTime } from '../backend/data';
+import { getCountdownTime } from '../backend/data';
 import CountdownDisplay from './CountdownDisplay';
 import './CalendarView.css';
 
@@ -18,48 +18,23 @@ function fmt(year: number, month: number, day: number): string {
   return `${year}-${pad(month + 1)}-${pad(day)}`;
 }
 
-function CalendarView({ onSelectLaunch }: { onSelectLaunch: (l: Launch) => void }) {
+function CalendarView({ allLaunches, bounds, onSelectLaunch }: { allLaunches: Launch[]; bounds: { startYear: number; startMonth: number; endYear: number; endMonth: number }; onSelectLaunch: (l: Launch) => void }) {
   const [cursor, setCursor] = useState(() => new Date());
-  const [byDate, setByDate] = useState<Record<string, Launch[]>>({});
-  const [isLoading, setIsLoading] = useState(false);
   const [selected, setSelected] = useState<string | null>(null);
+
+  const byDate = useMemo(() => {
+    const grouped: Record<string, Launch[]> = {};
+    for (const l of allLaunches) {
+      if (!l.net) continue;
+      const key = l.net.split('T')[0];
+      if (!grouped[key]) grouped[key] = [];
+      grouped[key].push(l);
+    }
+    return grouped;
+  }, [allLaunches]);
 
   const year = cursor.getFullYear();
   const month = cursor.getMonth();
-
-  const range = useMemo(() => {
-    const first = new Date(year, month, 1);
-    const last = new Date(year, month + 1, 0);
-    const start = new Date(first);
-    start.setDate(start.getDate() - start.getDay());
-    const end = new Date(last);
-    end.setDate(end.getDate() + (6 - end.getDay()));
-    return {
-      start: fmt(start.getFullYear(), start.getMonth(), start.getDate()),
-      end: fmt(end.getFullYear(), end.getMonth(), end.getDate()),
-    };
-  }, [year, month]);
-
-  useEffect(() => {
-    const load = async () => {
-      setIsLoading(true);
-      try {
-        const page = await fetchLaunchesInRange(range.start, range.end);
-        const grouped: Record<string, Launch[]> = {};
-        for (const l of page.launches) {
-          if (!l.net) continue;
-          const key = l.net.split('T')[0];
-          if (!grouped[key]) grouped[key] = [];
-          grouped[key].push(l);
-        }
-        setByDate(grouped);
-      } finally {
-        setIsLoading(false);
-      }
-    };
-    load();
-    setSelected(null);
-  }, [range]);
 
   const daysInMonth = new Date(year, month + 1, 0).getDate();
   const startDow = new Date(year, month, 1).getDay();
@@ -82,8 +57,11 @@ function CalendarView({ onSelectLaunch }: { onSelectLaunch: (l: Launch) => void 
     }
   }
 
-  const prev = () => setCursor(new Date(year, month - 1, 1));
-  const next = () => setCursor(new Date(year, month + 1, 1));
+  const atStart = year === bounds.startYear && month === bounds.startMonth;
+  const atEnd = year === bounds.endYear && month === bounds.endMonth;
+
+  const prev = () => { if (!atStart) setCursor(new Date(year, month - 1, 1)); };
+  const next = () => { if (!atEnd) setCursor(new Date(year, month + 1, 1)); };
   const goToday = () => {
     const n = new Date();
     setCursor(new Date(n.getFullYear(), n.getMonth(), 1));
@@ -93,14 +71,14 @@ function CalendarView({ onSelectLaunch }: { onSelectLaunch: (l: Launch) => void 
 
   const [countdowns, setCountdowns] = useState<Record<string, [number, number, number, number]>>({});
 
-  const allLaunches = useMemo(() => {
+  const allLaunchesFlat = useMemo(() => {
     return Object.values(byDate).flat();
   }, [byDate]);
 
   const updateCountdowns = useCallback(() => {
     setCountdowns(prev => {
       const next = { ...prev };
-      for (const l of allLaunches) {
+      for (const l of allLaunchesFlat) {
         const diff = new Date(l.net).getTime() - Date.now();
         if (diff > 0) {
           next[l.id] = getCountdownTime(l.net);
@@ -110,7 +88,7 @@ function CalendarView({ onSelectLaunch }: { onSelectLaunch: (l: Launch) => void 
       }
       return next;
     });
-  }, [allLaunches]);
+  }, [allLaunchesFlat]);
 
   useEffect(() => {
     updateCountdowns();
@@ -121,20 +99,14 @@ function CalendarView({ onSelectLaunch }: { onSelectLaunch: (l: Launch) => void 
   return (
     <div className="calendarView">
       <div className="calHeader">
-        <button className="calNav" onClick={prev}>◀</button>
+        <button className={`calNav${atStart ? ' disabled' : ''}`} onClick={prev} disabled={atStart} title={atStart ? 'No launches beyond 6 months ago shown' : ''}>◀</button>
         <span className="calTitle">{MONTHS[month]} {year}</span>
-        <button className="calNav" onClick={next}>▶</button>
+        <button className={`calNav${atEnd ? ' disabled' : ''}`} onClick={next} disabled={atEnd} title={atEnd ? 'No launches beyond 6 months from now shown' : ''}>▶</button>
       </div>
 
-      {(year !== new Date().getFullYear() || month !== new Date().getMonth() || isLoading) && (
+      {(year !== new Date().getFullYear() || month !== new Date().getMonth()) && (
         <div className="calInfo">
-          {isLoading ? (
-            <span className="calLoading">Loading...</span>
-          ) : (
-            !(year === new Date().getFullYear() && month === new Date().getMonth()) && (
-              <button className="calToday" onClick={goToday}>This month</button>
-            )
-          )}
+          <button className="calToday" onClick={goToday}>This month</button>
         </div>
       )}
 

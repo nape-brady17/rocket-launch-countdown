@@ -39,6 +39,11 @@
   background: rgba(129, 140, 248, 0.06);
 }
 
+.calNav.disabled {
+  opacity: 0.25;
+  cursor: default;
+}
+
 .calInfo {
   display: flex;
   align-items: center;
