@@ -19,7 +19,6 @@ const MIME: Record<string, string> = {
   '.webmanifest': 'application/manifest+json',
 };
 
-const LL_ORIGIN = new URL(LL_API_BASE).origin;
 const TTL_MS = 20 * 60 * 1000;
 
 interface CacheEntry {
@@ -30,6 +29,7 @@ interface CacheEntry {
 
 const cache = new Map<string, CacheEntry>();
 const inflight = new Map<string, Promise<CacheEntry>>();
+let rateLimitedUntil = 0;
 
 function serveStatic(res: http.ServerResponse, filePath: string): void {
   fs.readFile(filePath, (err, data) => {
@@ -56,19 +56,38 @@ function rewriteUrls(data: unknown): unknown {
   const obj = data as Record<string, unknown>;
 
   if (obj.next && typeof obj.next === 'string') {
-    obj.next = obj.next.replace(LL_ORIGIN, '');
+    obj.next = obj.next.replace(LL_API_BASE, '');
   }
   if (obj.previous && typeof obj.previous === 'string') {
-    obj.previous = obj.previous.replace(LL_ORIGIN, '');
+    obj.previous = obj.previous.replace(LL_API_BASE, '');
   }
 
   return obj;
 }
 
+function makeEmptyPage(): CacheEntry {
+  return {
+    data: { count: 0, next: null, previous: null, results: [] },
+    status: 200,
+    fetchedAt: Date.now(),
+  };
+}
+
 async function fetchLL(path: string): Promise<CacheEntry> {
+  if (Date.now() < rateLimitedUntil) {
+    throw new Error('Rate limited');
+  }
+
   const url = `${LL_API_BASE}${path}`;
   const res = await fetch(url, { mode: 'cors' });
   const data = await res.json();
+
+  if (res.status === 429) {
+    const retryAfter = parseInt(res.headers.get('Retry-After') || '3600', 10);
+    rateLimitedUntil = Date.now() + retryAfter * 1000;
+    console.warn(`Rate limited until ${new Date(rateLimitedUntil).toISOString()}`);
+    throw new Error(`Rate limited: ${JSON.stringify(data)}`);
+  }
 
   if (!res.ok) {
     throw new Error(`LL API error ${res.status}: ${JSON.stringify(data)}`);
@@ -104,7 +123,9 @@ async function serveFromLL(path: string): Promise<{ entry: CacheEntry; fromCache
       console.warn(`LL API error for ${path}, serving stale cache`);
       return cached;
     }
-    throw err;
+    const empty = makeEmptyPage();
+    cache.set(path, empty);
+    return empty;
   });
 
   inflight.set(path, promise);
@@ -137,11 +158,10 @@ const server = http.createServer(async (req, res) => {
 
   if (url.pathname.startsWith('/api')) {
     try {
-      const { entry, fromCache } = await serveFromLL(llPath);
+      const { entry } = await serveFromLL(llPath);
       res.writeHead(entry.status, {
         ...cors,
         'Content-Type': 'application/json',
-        'X-Cache': fromCache ? 'HIT' : 'MISS',
       });
       res.end(JSON.stringify(entry.data));
     } catch (err) {
