@@ -1,6 +1,6 @@
 import { useState, useEffect, useMemo, useCallback } from 'react';
-import type { Launch } from './types';
-import { fetchLaunchesInRange, getCountdownTime } from './backend/data';
+import type { Launch } from '../types';
+import { fetchLaunchesInRange, getCountdownTime } from '../backend/data';
 import CountdownDisplay from './CountdownDisplay';
 import './CalendarView.css';
 
