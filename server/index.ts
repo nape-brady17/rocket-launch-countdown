@@ -20,7 +20,7 @@ const MIME: Record<string, string> = {
   '.webmanifest': 'application/manifest+json',
 };
 
-const TTL_MS = 20 * 60 * 1000;
+const TTL_MS = 10 * 60 * 1000;
 
 interface CacheEntry {
   data: unknown;

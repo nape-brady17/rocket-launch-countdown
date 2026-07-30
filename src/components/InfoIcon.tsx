@@ -10,12 +10,12 @@ const VIEW_INFO: Record<string, string[]> = {
   upcoming: [
     'Only Florida launches (KSC + CCSFS)',
     'Filtered by Go / Go-for-Launch status automatically',
-    'Limited to next 20 launches',
+    'Shows all launches up to 6 months ahead',
     'Powered by Launch Library 2 which may contain errors',
   ],
   previous: [
     'Only Florida launches (KSC + CCSFS)',
-    'Limited to previous 20 launches',
+    'Shows all launches up to 6 months back',
     'Powered by Launch Library 2 which may contain errors',
   ],
   calendar: [

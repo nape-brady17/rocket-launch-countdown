@@ -3,6 +3,7 @@ export interface Launch {
   name: string;
   net: string;
   status: string;
+  statusId: number;
   provider: string;
   rocket: string;
   mission: string | null;
